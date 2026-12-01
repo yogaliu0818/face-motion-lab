@@ -210,6 +210,31 @@ async function loadModel() {
   }
 }
 
+function requestCameraWithTimeout(constraints, timeoutMs = 10000) {
+  const request = navigator.mediaDevices.getUserMedia(constraints);
+  const timeout = new Promise((_, reject) => {
+    window.setTimeout(() => reject(new Error("攝影機權限沒有回應，請檢查瀏覽器的攝影機權限")), timeoutMs);
+  });
+  // 若逾時後瀏覽器才回傳串流，立即關閉它，避免背景偷偷佔用攝影機。
+  request.then((lateStream) => {
+    if (!stream) lateStream.getTracks().forEach((track) => track.stop());
+  }).catch(() => {});
+  return Promise.race([request, timeout]);
+}
+
+async function openCamera() {
+  try {
+    return await requestCameraWithTimeout({
+      video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: false,
+    });
+  } catch (error) {
+    // 部分手機不接受理想解析度或 facingMode，退回最基本的攝影機請求。
+    if (error.name !== "OverconstrainedError") throw error;
+    return requestCameraWithTimeout({ video: true, audio: false });
+  }
+}
+
 async function start() {
   startButton.disabled = true;
   statusPill.textContent = "正在啟動…";
@@ -217,7 +242,7 @@ async function start() {
   stageMessage.innerHTML = "<strong>正在啟動攝影機</strong><span>模型會在背景準備</span>";
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("此瀏覽器不支援攝影機存取");
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    stream = await openCamera();
     video.srcObject = stream;
     await video.play();
     resizeCanvas();
