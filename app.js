@@ -1,6 +1,7 @@
 const video = document.querySelector("#camera");
 const canvas = document.querySelector("#overlay");
 const ctx = canvas.getContext("2d");
+const stage = document.querySelector("#stage");
 const startButton = document.querySelector("#startButton");
 const stopButton = document.querySelector("#stopButton");
 const mirrorToggle = document.querySelector("#mirrorToggle");
@@ -27,14 +28,41 @@ let animationId;
 let lastVideoTime = -1;
 let lastFrameAt = performance.now();
 let smooth = null;
+let displayMetrics = { width: 1, height: 1, videoWidth: 1, videoHeight: 1, scale: 1, offsetX: 0, offsetY: 0 };
 
 const averagePoint = (landmarks, indices) => indices.reduce((sum, index) => ({ x: sum.x + landmarks[index].x / indices.length, y: sum.y + landmarks[index].y / indices.length }), { x: 0, y: 0 });
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 const lerp = (a, b, amount) => a + (b - a) * amount;
 
+function resizeCanvas() {
+  const rect = stage.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const videoWidth = video.videoWidth || 16;
+  const videoHeight = video.videoHeight || 9;
+  const scale = Math.max(rect.width / videoWidth, rect.height / videoHeight);
+  displayMetrics = {
+    width: rect.width,
+    height: rect.height,
+    videoWidth,
+    videoHeight,
+    scale,
+    offsetX: (rect.width - videoWidth * scale) / 2,
+    offsetY: (rect.height - videoHeight * scale) / 2,
+  };
+  canvas.width = Math.max(1, Math.round(rect.width * dpr));
+  canvas.height = Math.max(1, Math.round(rect.height * dpr));
+  canvas.style.width = `${rect.width}px`;
+  canvas.style.height = `${rect.height}px`;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
 function toPixel(point) {
-  return { x: point.x * canvas.width, y: point.y * canvas.height };
+  const m = displayMetrics;
+  let x = point.x * m.videoWidth * m.scale + m.offsetX;
+  const y = point.y * m.videoHeight * m.scale + m.offsetY;
+  if (mirrorToggle.checked) x = m.width - x;
+  return { x, y };
 }
 
 function drawPolyline(landmarks, indices, color, width = 2) {
@@ -51,12 +79,40 @@ function drawPolyline(landmarks, indices, color, width = 2) {
 function drawMarker(point, color = "#82b5ff") {
   const p = toPixel(point);
   ctx.beginPath();
-  ctx.arc(p.x, p.y, 7, 0, Math.PI * 2);
+  ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(255,255,255,.95)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(p.x, p.y, 5, 0, Math.PI * 2);
   ctx.fillStyle = color;
   ctx.shadowColor = color;
-  ctx.shadowBlur = 18;
+  ctx.shadowBlur = 22;
   ctx.fill();
   ctx.shadowBlur = 0;
+}
+
+function drawMouthTrackingLine(landmarks) {
+  const left = toPixel(landmarks[61]);
+  const right = toPixel(landmarks[291]);
+  const top = toPixel(landmarks[13]);
+  const bottom = toPixel(landmarks[14]);
+  const centerY = (top.y + bottom.y) / 2;
+  ctx.beginPath();
+  ctx.moveTo(left.x, centerY);
+  ctx.lineTo(right.x, centerY);
+  ctx.strokeStyle = "#ff4fa3";
+  ctx.lineWidth = 5;
+  ctx.lineCap = "round";
+  ctx.shadowColor = "#ff4fa3";
+  ctx.shadowBlur = 18;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.arc(left.x, centerY, 4, 0, Math.PI * 2);
+  ctx.arc(right.x, centerY, 4, 0, Math.PI * 2);
+  ctx.fillStyle = "#ffd2e9";
+  ctx.fill();
 }
 
 function smoothPoint(point) {
@@ -99,7 +155,7 @@ function updatePanel(data) {
 }
 
 function render(result) {
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, displayMetrics.width, displayMetrics.height);
   const landmarks = result.faceLandmarks?.[0];
   if (!landmarks) {
     faceState.textContent = "找不到臉";
@@ -116,7 +172,8 @@ function render(result) {
 
   drawPolyline(landmarks, LEFT_EYE, "#82b5ff", 2);
   drawPolyline(landmarks, RIGHT_EYE, "#82b5ff", 2);
-  drawPolyline(landmarks, MOUTH, "#ff82b8", 3);
+  drawPolyline(landmarks, MOUTH, "rgba(255,130,184,.7)", 2);
+  drawMouthTrackingLine(landmarks);
   drawMarker(leftIris);
   drawMarker(rightIris);
 
@@ -152,8 +209,7 @@ async function start() {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     video.srcObject = stream;
     await video.play();
-    canvas.width = video.videoWidth;
-    canvas.height = video.videoHeight;
+    resizeCanvas();
     stageMessage.hidden = true;
     stopButton.disabled = false;
     statusPill.textContent = "追蹤中";
@@ -188,7 +244,7 @@ function stop() {
   stream?.getTracks().forEach((track) => track.stop());
   stream = null;
   video.srcObject = null;
-  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, displayMetrics.width, displayMetrics.height);
   stageMessage.hidden = false;
   stageMessage.innerHTML = "<strong>啟動鏡頭以開始追蹤</strong><span>影像不會離開這個瀏覽器分頁</span>";
   stopButton.disabled = true;
@@ -202,7 +258,9 @@ function stop() {
 mirrorToggle.addEventListener("change", () => {
   const transform = mirrorToggle.checked ? "scaleX(-1)" : "none";
   video.style.transform = transform;
-  canvas.style.transform = transform;
 });
+video.addEventListener("loadedmetadata", resizeCanvas);
+window.addEventListener("resize", resizeCanvas);
+resizeCanvas();
 startButton.addEventListener("click", start);
 stopButton.addEventListener("click", stop);
