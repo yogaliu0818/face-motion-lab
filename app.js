@@ -143,6 +143,9 @@ async function loadModel() {
 
 async function start() {
   startButton.disabled = true;
+  statusPill.textContent = "正在啟動…";
+  stageMessage.hidden = false;
+  stageMessage.innerHTML = "<strong>正在啟動臉部追蹤</strong><span>正在載入模型與等待攝影機</span>";
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("此瀏覽器不支援攝影機存取");
     if (!landmarker) await loadModel();
