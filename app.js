@@ -215,13 +215,19 @@ async function loadModel() {
 
 function requestCameraWithTimeout(constraints, timeoutMs = 6000) {
   const request = navigator.mediaDevices.getUserMedia(constraints);
+  let timedOut = false;
+  let timer;
   const timeout = new Promise((_, reject) => {
-    window.setTimeout(() => reject(new Error("攝影機權限沒有回應，請檢查瀏覽器的攝影機權限")), timeoutMs);
+    timer = window.setTimeout(() => {
+      timedOut = true;
+      reject(new Error("鏡頭串流沒有回應，請確認鏡頭沒有被其他程式佔用"));
+    }, timeoutMs);
   });
-  // 若逾時後瀏覽器才回傳串流，立即關閉它，避免背景偷偷佔用攝影機。
+  // 只有真的逾時後才關閉晚到的串流；不能在正常成功時提前 stop 掉它。
   request.then((lateStream) => {
-    if (!stream) lateStream.getTracks().forEach((track) => track.stop());
-  }).catch(() => {});
+    window.clearTimeout(timer);
+    if (timedOut) lateStream.getTracks().forEach((track) => track.stop());
+  }).catch(() => window.clearTimeout(timer));
   return Promise.race([request, timeout]);
 }
 
@@ -259,15 +265,24 @@ async function attachAndValidate(nextStream) {
   await video.play();
   await waitForVideoFrame();
 
-  // 某些虛擬鏡頭會成功回傳串流，但實際畫面全黑；這裡直接換下一個來源。
+  // 某些虛擬鏡頭會成功回傳串流，但實際畫面全黑；等幾幀確認後才換來源。
   const probe = document.createElement("canvas");
   probe.width = 8;
   probe.height = 8;
   const probeContext = probe.getContext("2d", { willReadFrequently: true });
-  probeContext.drawImage(video, 0, 0, 8, 8);
-  const pixels = probeContext.getImageData(0, 0, 8, 8).data;
-  const average = pixels.reduce((sum, value, index) => sum + (index % 4 === 3 ? 0 : value), 0) / (8 * 8 * 3);
-  if (average < 2) throw new Error("目前鏡頭只輸出黑畫面");
+  const startedAt = performance.now();
+  let visibleFrame = false;
+  while (performance.now() - startedAt < 2500) {
+    probeContext.drawImage(video, 0, 0, 8, 8);
+    const pixels = probeContext.getImageData(0, 0, 8, 8).data;
+    const average = pixels.reduce((sum, value, index) => sum + (index % 4 === 3 ? 0 : value), 0) / (8 * 8 * 3);
+    if (average >= 2) {
+      visibleFrame = true;
+      break;
+    }
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+  }
+  if (!visibleFrame) throw new Error("目前鏡頭只輸出黑畫面");
   resizeCanvas();
   cameraInfo.textContent = `相機 ${video.videoWidth} × ${video.videoHeight}`;
 }
