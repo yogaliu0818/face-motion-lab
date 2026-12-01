@@ -13,6 +13,7 @@ const mouthValue = document.querySelector("#mouthValue");
 const headValue = document.querySelector("#headValue");
 const fpsValue = document.querySelector("#fpsValue");
 const jsonOutput = document.querySelector("#jsonOutput");
+const cameraInfo = document.querySelector("#cameraInfo");
 
 const LEFT_EYE = [33, 133, 159, 145, 160, 144, 158, 153];
 const RIGHT_EYE = [362, 263, 386, 374, 385, 380, 387, 373];
@@ -191,13 +192,14 @@ async function loadModel() {
     ({ FaceLandmarker, FilesetResolver } = visionModule);
     const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm");
     landmarker = await FaceLandmarker.createFromOptions(vision, {
-      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "GPU" },
+      // CPU 在手機瀏覽器上比 GPU delegate 穩定，避免有 FPS 但模型拿不到可辨識畫面。
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "CPU" },
       runningMode: "VIDEO",
       numFaces: 1,
       outputFaceBlendshapes: false,
-      minFaceDetectionConfidence: .6,
-      minFacePresenceConfidence: .6,
-      minTrackingConfidence: .6,
+      minFaceDetectionConfidence: .35,
+      minFacePresenceConfidence: .35,
+      minTrackingConfidence: .35,
     });
     statusPill.textContent = "模型已就緒";
     return landmarker;
@@ -245,7 +247,9 @@ async function start() {
     stream = await openCamera();
     video.srcObject = stream;
     await video.play();
+    await waitForVideoFrame();
     resizeCanvas();
+    cameraInfo.textContent = `相機 ${video.videoWidth} × ${video.videoHeight}`;
     stageMessage.hidden = true;
     statusPill.textContent = "攝影機已啟動 · 模型準備中";
     await loadModel();
@@ -264,7 +268,10 @@ async function start() {
 }
 
 function predict() {
-  if (!stream || video.readyState < 2) return;
+  if (!stream || video.readyState < 2 || video.videoWidth < 2 || video.videoHeight < 2) {
+    animationId = requestAnimationFrame(predict);
+    return;
+  }
   if (video.currentTime !== lastVideoTime) {
     const result = landmarker.detectForVideo(video, performance.now());
     render(result);
@@ -275,6 +282,18 @@ function predict() {
     lastFrameAt = now;
   }
   animationId = requestAnimationFrame(predict);
+}
+
+function waitForVideoFrame(timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const startedAt = performance.now();
+    const check = () => {
+      if (video.readyState >= 2 && video.videoWidth > 1 && video.videoHeight > 1) return resolve();
+      if (performance.now() - startedAt > timeoutMs) return reject(new Error("攝影機已允許，但沒有取得有效影像尺寸"));
+      requestAnimationFrame(check);
+    };
+    check();
+  });
 }
 
 function stop() {

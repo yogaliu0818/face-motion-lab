@@ -32,6 +32,7 @@ button:disabled { cursor: not-allowed; opacity: .45; }
 .primary-button { color: #06101d; background: #88b7ff; }
 .secondary-button { color: #d1d8e8; background: #222b3d; }
 .toggle-row { display: flex; align-items: center; gap: 8px; margin-left: auto; color: #aeb8ce; font-size: 13px; }
+.camera-info { color: #71809b; font: 12px/1.4 "Cascadia Code", Consolas, monospace; }
 .inspector-card { padding: 24px; }
 .inspector-heading { align-items: flex-end; padding-bottom: 20px; border-bottom: 1px solid #222b3d; }
 .metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 20px 0; }
