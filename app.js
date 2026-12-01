@@ -23,6 +23,7 @@ const RIGHT_IRIS = [469, 470, 471, 472];
 let landmarker;
 let FaceLandmarker;
 let FilesetResolver;
+let modelPromise;
 let stream;
 let animationId;
 let lastVideoTime = -1;
@@ -181,36 +182,48 @@ function render(result) {
 }
 
 async function loadModel() {
+  if (landmarker) return landmarker;
+  if (modelPromise) return modelPromise;
   statusPill.textContent = "正在載入模型…";
-  // 動態載入讓 CDN 或模型錯誤能被 catch，按鈕不會因 module 載入失敗而失去反應。
-  const visionModule = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/+esm");
-  ({ FaceLandmarker, FilesetResolver } = visionModule);
-  const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm");
-  landmarker = await FaceLandmarker.createFromOptions(vision, {
-    baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "GPU" },
-    runningMode: "VIDEO",
-    numFaces: 1,
-    outputFaceBlendshapes: false,
-    minFaceDetectionConfidence: .6,
-    minFacePresenceConfidence: .6,
-    minTrackingConfidence: .6,
-  });
-  statusPill.textContent = "模型已就緒";
+  // 預先載入與按鈕啟動共用同一個 Promise，避免重複下載和初始化模型。
+  modelPromise = (async () => {
+    const visionModule = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/+esm");
+    ({ FaceLandmarker, FilesetResolver } = visionModule);
+    const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm");
+    landmarker = await FaceLandmarker.createFromOptions(vision, {
+      baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "GPU" },
+      runningMode: "VIDEO",
+      numFaces: 1,
+      outputFaceBlendshapes: false,
+      minFaceDetectionConfidence: .6,
+      minFacePresenceConfidence: .6,
+      minTrackingConfidence: .6,
+    });
+    statusPill.textContent = "模型已就緒";
+    return landmarker;
+  })();
+  try {
+    return await modelPromise;
+  } catch (error) {
+    modelPromise = null;
+    throw error;
+  }
 }
 
 async function start() {
   startButton.disabled = true;
   statusPill.textContent = "正在啟動…";
   stageMessage.hidden = false;
-  stageMessage.innerHTML = "<strong>正在啟動臉部追蹤</strong><span>正在載入模型與等待攝影機</span>";
+  stageMessage.innerHTML = "<strong>正在啟動攝影機</strong><span>模型會在背景準備</span>";
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("此瀏覽器不支援攝影機存取");
-    if (!landmarker) await loadModel();
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     video.srcObject = stream;
     await video.play();
     resizeCanvas();
     stageMessage.hidden = true;
+    statusPill.textContent = "攝影機已啟動 · 模型準備中";
+    await loadModel();
     stopButton.disabled = false;
     statusPill.textContent = "追蹤中";
     predict();
@@ -262,5 +275,7 @@ mirrorToggle.addEventListener("change", () => {
 video.addEventListener("loadedmetadata", resizeCanvas);
 window.addEventListener("resize", resizeCanvas);
 resizeCanvas();
+// 使用者看到頁面時就開始準備模型，按下按鈕時通常只需等待攝影機權限。
+loadModel().catch(() => {});
 startButton.addEventListener("click", start);
 stopButton.addEventListener("click", stop);
