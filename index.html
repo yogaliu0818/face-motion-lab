@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Face Motion Lab</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">LOCAL VISION PROTOTYPE</p>
+          <h1>Face Motion Lab</h1>
+          <p class="subtitle">臉部關鍵點、虹膜方向與 VTuber 動作資料預覽</p>
+        </div>
+        <div id="statusPill" class="status-pill">模型尚未載入</div>
+      </header>
+
+      <section class="workspace">
+        <div class="stage-card">
+          <div class="stage" id="stage">
+            <video id="camera" autoplay muted playsinline></video>
+            <canvas id="overlay"></canvas>
+            <div id="stageMessage" class="stage-message">
+              <strong>啟動鏡頭以開始追蹤</strong>
+              <span>影像不會離開這個瀏覽器分頁</span>
+            </div>
+          </div>
+          <div class="controls">
+            <button id="startButton" class="primary-button">啟動臉部追蹤</button>
+            <button id="stopButton" class="secondary-button" disabled>停止</button>
+            <label class="toggle-row">
+              <input id="mirrorToggle" type="checkbox" checked />
+              <span>鏡像預覽</span>
+            </label>
+          </div>
+        </div>
+
+        <aside class="inspector-card">
+          <div class="inspector-heading">
+            <div>
+              <p class="eyebrow">LIVE TELEMETRY</p>
+              <h2>追蹤資料</h2>
+            </div>
+            <span id="fpsValue" class="fps">-- FPS</span>
+          </div>
+
+          <div class="metric-grid">
+            <div class="metric"><span>臉部狀態</span><strong id="faceState">等待中</strong></div>
+            <div class="metric"><span>視線方向</span><strong id="gazeValue">等待中</strong></div>
+            <div class="metric"><span>嘴巴開合</span><strong id="mouthValue">--</strong></div>
+            <div class="metric"><span>頭部旋轉</span><strong id="headValue">--</strong></div>
+          </div>
+
+          <div class="data-block">
+            <div class="data-title"><span>VTuber parameters</span><span>LIVE</span></div>
+            <pre id="jsonOutput">{
+  "leftIris": { "x": 0, "y": 0 },
+  "rightIris": { "x": 0, "y": 0 },
+  "mouthOpen": 0,
+  "headYaw": 0
+}</pre>
+          </div>
+
+          <p class="privacy-note">本原型使用開源臉部關鍵點模型。攝影機畫面只在本機分析，不上傳伺服器。</p>
+        </aside>
+      </section>
+    </main>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
