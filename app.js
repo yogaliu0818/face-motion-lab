@@ -14,6 +14,7 @@ const headValue = document.querySelector("#headValue");
 const fpsValue = document.querySelector("#fpsValue");
 const jsonOutput = document.querySelector("#jsonOutput");
 const cameraInfo = document.querySelector("#cameraInfo");
+const cameraSelect = document.querySelector("#cameraSelect");
 
 const LEFT_EYE = [33, 133, 159, 145, 160, 144, 158, 153];
 const RIGHT_EYE = [362, 263, 386, 374, 385, 380, 387, 373];
@@ -212,7 +213,7 @@ async function loadModel() {
   }
 }
 
-function requestCameraWithTimeout(constraints, timeoutMs = 10000) {
+function requestCameraWithTimeout(constraints, timeoutMs = 6000) {
   const request = navigator.mediaDevices.getUserMedia(constraints);
   const timeout = new Promise((_, reject) => {
     window.setTimeout(() => reject(new Error("攝影機權限沒有回應，請檢查瀏覽器的攝影機權限")), timeoutMs);
@@ -225,6 +226,9 @@ function requestCameraWithTimeout(constraints, timeoutMs = 10000) {
 }
 
 async function openCamera() {
+  if (cameraSelect.value) {
+    return requestCameraWithTimeout({ video: { deviceId: { exact: cameraSelect.value } }, audio: false });
+  }
   try {
     return await requestCameraWithTimeout({
       video: { facingMode: { ideal: "user" }, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -237,6 +241,64 @@ async function openCamera() {
   }
 }
 
+async function listCameras() {
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const cameras = devices.filter((device) => device.kind === "videoinput");
+  const current = cameraSelect.value;
+  cameraSelect.replaceChildren(new Option("自動選擇可用鏡頭", ""));
+  cameras.forEach((device, index) => {
+    cameraSelect.append(new Option(device.label || `鏡頭 ${index + 1}`, device.deviceId));
+  });
+  if ([...cameraSelect.options].some((option) => option.value === current)) cameraSelect.value = current;
+  return cameras;
+}
+
+async function attachAndValidate(nextStream) {
+  stream = nextStream;
+  video.srcObject = stream;
+  await video.play();
+  await waitForVideoFrame();
+
+  // 某些虛擬鏡頭會成功回傳串流，但實際畫面全黑；這裡直接換下一個來源。
+  const probe = document.createElement("canvas");
+  probe.width = 8;
+  probe.height = 8;
+  const probeContext = probe.getContext("2d", { willReadFrequently: true });
+  probeContext.drawImage(video, 0, 0, 8, 8);
+  const pixels = probeContext.getImageData(0, 0, 8, 8).data;
+  const average = pixels.reduce((sum, value, index) => sum + (index % 4 === 3 ? 0 : value), 0) / (8 * 8 * 3);
+  if (average < 2) throw new Error("目前鏡頭只輸出黑畫面");
+  resizeCanvas();
+  cameraInfo.textContent = `相機 ${video.videoWidth} × ${video.videoHeight}`;
+}
+
+async function acquireCamera() {
+  try {
+    await attachAndValidate(await openCamera());
+    await listCameras();
+    return;
+  } catch (firstError) {
+    stream?.getTracks().forEach((track) => track.stop());
+    stream = null;
+    video.srcObject = null;
+    const cameras = await listCameras();
+    for (const camera of cameras) {
+      if (!camera.deviceId || camera.deviceId === cameraSelect.value) continue;
+      try {
+        cameraSelect.value = camera.deviceId;
+        await attachAndValidate(await openCamera());
+        return;
+      } catch {
+        stream?.getTracks().forEach((track) => track.stop());
+        stream = null;
+        video.srcObject = null;
+      }
+    }
+    cameraSelect.value = "";
+    throw firstError;
+  }
+}
+
 async function start() {
   startButton.disabled = true;
   statusPill.textContent = "正在啟動…";
@@ -244,12 +306,7 @@ async function start() {
   stageMessage.innerHTML = "<strong>正在啟動攝影機</strong><span>模型會在背景準備</span>";
   try {
     if (!navigator.mediaDevices?.getUserMedia) throw new Error("此瀏覽器不支援攝影機存取");
-    stream = await openCamera();
-    video.srcObject = stream;
-    await video.play();
-    await waitForVideoFrame();
-    resizeCanvas();
-    cameraInfo.textContent = `相機 ${video.videoWidth} × ${video.videoHeight}`;
+    await acquireCamera();
     stageMessage.hidden = true;
     statusPill.textContent = "攝影機已啟動 · 模型準備中";
     await loadModel();
@@ -310,6 +367,7 @@ function stop() {
   faceState.textContent = "等待中";
   gazeValue.textContent = "等待中";
   fpsValue.textContent = "-- FPS";
+  cameraInfo.textContent = "相機尚未連線";
 }
 
 mirrorToggle.addEventListener("change", () => {
@@ -323,3 +381,9 @@ resizeCanvas();
 loadModel().catch(() => {});
 startButton.addEventListener("click", start);
 stopButton.addEventListener("click", stop);
+cameraSelect.addEventListener("change", () => {
+  if (stream) {
+    stop();
+    start();
+  }
+});
