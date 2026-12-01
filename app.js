@@ -1,5 +1,3 @@
-import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/+esm";
-
 const video = document.querySelector("#camera");
 const canvas = document.querySelector("#overlay");
 const ctx = canvas.getContext("2d");
@@ -22,6 +20,8 @@ const LEFT_IRIS = [474, 475, 476, 477];
 const RIGHT_IRIS = [469, 470, 471, 472];
 
 let landmarker;
+let FaceLandmarker;
+let FilesetResolver;
 let stream;
 let animationId;
 let lastVideoTime = -1;
@@ -125,7 +125,10 @@ function render(result) {
 
 async function loadModel() {
   statusPill.textContent = "正在載入模型…";
-  const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.22/wasm");
+  // 動態載入讓 CDN 或模型錯誤能被 catch，按鈕不會因 module 載入失敗而失去反應。
+  const visionModule = await import("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/+esm");
+  ({ FaceLandmarker, FilesetResolver } = visionModule);
+  const vision = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm");
   landmarker = await FaceLandmarker.createFromOptions(vision, {
     baseOptions: { modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task", delegate: "GPU" },
     runningMode: "VIDEO",
@@ -141,6 +144,7 @@ async function loadModel() {
 async function start() {
   startButton.disabled = true;
   try {
+    if (!navigator.mediaDevices?.getUserMedia) throw new Error("此瀏覽器不支援攝影機存取");
     if (!landmarker) await loadModel();
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
     video.srcObject = stream;
@@ -154,7 +158,10 @@ async function start() {
   } catch (error) {
     statusPill.textContent = "啟動失敗";
     stageMessage.hidden = false;
-    stageMessage.innerHTML = `<strong>無法啟動鏡頭</strong><span>${error.name === "NotAllowedError" ? "請允許瀏覽器使用攝影機" : "請使用 localhost 或 HTTPS 開啟此頁面"}</span>`;
+    const reason = error.name === "NotAllowedError"
+      ? "請允許瀏覽器使用攝影機"
+      : error.message || "請確認網路、模型 CDN 與攝影機權限";
+    stageMessage.innerHTML = `<strong>啟動失敗</strong><span>${reason}</span>`;
     startButton.disabled = false;
   }
 }

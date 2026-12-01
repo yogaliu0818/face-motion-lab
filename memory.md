@@ -3,8 +3,9 @@
 ## Decisions
 
 - 先完成臉部追蹤資料層，再接入 VTuber 角色渲染層。
-- 使用 MediaPipe Face Landmarker；攝影機影像在瀏覽器本機處理。
+- 使用 MediaPipe Face Landmarker 1.2.3；攝影機影像在瀏覽器本機處理。
 - 第一階段輸出眼睛、虹膜、嘴唇、嘴巴開合與頭部旋轉資料。
+- MediaPipe CDN 必須使用 npm 上存在的版本；原先不存在的 0.10.22 會讓整個 module 載入失敗。
 
 ## Verification
 
